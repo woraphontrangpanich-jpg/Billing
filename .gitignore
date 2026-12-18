@@ -1,0 +1,7 @@
+.clasp.json
+.clasprc.json
+node_modules/
+samples/
+private/
+*.local.*
+.env

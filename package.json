@@ -1,0 +1,8 @@
+{
+  "name": "pharmacy-billing",
+  "private": true,
+  "description": "Pharmacy daily-report billing system on Google Apps Script + Gemini + Google Sheets",
+  "scripts": {
+    "test": "node tests/run-all.js"
+  }
+}
