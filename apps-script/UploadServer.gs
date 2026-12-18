@@ -32,6 +32,33 @@ function appPage_(page) {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
+/** หน้าแรก (เปิดลิงก์เว็บแอปเฉยๆ): รวมลิงก์ทุกหน้าพร้อมบอกว่าใครใช้หน้าไหน */
+function homePage_() {
+  const base = ScriptApp.getService().getUrl() || '';
+  const card = (href, title, who, text) =>
+    '<a class="c" href="' + base + href + '" target="_top"><b>' + title + '</b><span class="w">' + who + '</span><span>' + text + '</span></a>';
+  const html = '<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><base target="_top">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<style>' +
+    'body{margin:0;background:#edf1ee;color:#0f1f1a;font:16px/1.5 "Anuphan","Noto Sans Thai",system-ui,sans-serif}' +
+    'header{background:#0c3b31;color:#fff;padding:28px 20px 24px}header h1{margin:0;font-size:22px;max-width:560px;margin:0 auto}' +
+    'header p{margin:6px auto 0;max-width:560px;color:#8ee3bd}' +
+    'main{max-width:560px;margin:0 auto;padding:16px 16px 40px;display:grid;gap:12px}' +
+    '.c{display:grid;gap:4px;background:#fff;border:1px solid #dce3df;border-radius:14px;padding:16px;text-decoration:none;color:inherit;min-height:44px}' +
+    '.c:hover{border-color:#0f7a5c}.c:focus-visible{outline:2px solid #0f7a5c;outline-offset:2px}' +
+    '.c b{font-size:18px;color:#0c3b31}.c .w{font-size:13px;color:#0f7a5c;font-weight:600}.c span{color:#5b6a63}.c .w{color:#0f7a5c}' +
+    'h2{font-size:15px;margin:14px 0 0;color:#5b6a63}ol{margin:0;padding-left:20px;color:#5b6a63}' +
+    '</style><title>ไทยสวัสดิ์เภสัช · ระบบบิลรายวัน</title></head><body>' +
+    '<header><h1>ไทยสวัสดิ์เภสัช · ระบบบิลรายวัน</h1><p>เลือกหน้าที่ต้องการใช้</p></header><main>' +
+    card('?p=upload', 'ส่งรูปรายงาน', 'พนักงานสาขา · ทุกวันหลังปิดร้าน', 'ถ่ายรูปรายงาน 3 แบบ (ใบส่งของ, ขายปลีก, บัตร/โอน) แล้วกรอกยอดนับมือ') +
+    card('?p=admin', 'อนุมัติรูป', 'แอดมิน · ต้องใช้รหัสแอดมิน', 'ตรวจรูปที่พนักงานส่ง แล้วกดอนุมัติ ระบบจะให้ AI อ่านและลงชีตให้เอง') +
+    card('?p=dash', 'แดชบอร์ดยอดขาย', 'แอดมิน/พนักงาน · ใช้รหัสของตัวเอง', 'ดูยอดขายรายวัน/เดือน/ปี เทียบเดือนก่อนและปีก่อน แยกสาขา ลูกค้า ค้างรับ') +
+    '<h2>ลำดับการใช้งาน</h2><ol><li>พนักงานส่งรูปที่หน้า "ส่งรูปรายงาน"</li><li>แอดมินกด "อนุมัติ" ที่หน้า "อนุมัติรูป"</li><li>ดูผลที่ "แดชบอร์ด" หรือในไฟล์ Google Sheets รายเดือน (โฟลเดอร์ "รายงานรายเดือน" ใน Drive)</li></ol>' +
+    '</main></body></html>';
+  return HtmlService.createHtmlOutput(html).setTitle('ไทยสวัสดิ์เภสัช · ระบบบิลรายวัน')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
 /* ------------------------------ ตัวช่วย ------------------------------ */
 
 function upSheet_() {

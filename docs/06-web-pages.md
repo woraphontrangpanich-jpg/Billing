@@ -5,6 +5,7 @@
 ```js
 if (p === 'dash')                    return dashPage_();     // DashboardServer.gs → dashboard.html
 if (p === 'upload' || p === 'admin') return appPage_(p);     // UploadServer.gs → app.html (template)
+if (typeof homePage_ === 'function') return homePage_();   // UploadServer.gs: หน้าแรกรวมลิงก์
 return ContentService.createTextOutput('LINE billing bot is running');
 ```
 

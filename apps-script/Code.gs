@@ -273,6 +273,7 @@ function doGet(e) {
   const p = (e && e.parameter && e.parameter.p) || '';
   if (p === 'dash' && typeof dashPage_ === 'function') return dashPage_();
   if ((p === 'upload' || p === 'admin') && typeof appPage_ === 'function') return appPage_(p);
+  if (typeof homePage_ === 'function') return homePage_();
   return ContentService.createTextOutput('LINE billing bot is running');
 }
 

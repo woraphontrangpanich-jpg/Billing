@@ -786,6 +786,12 @@ const DEMO = (() => {
     links.forEach(a => a.classList.toggle('on', a === cur));
   }
   window.addEventListener('scroll', () => { if (!tick) tick = requestAnimationFrame(mark); }, { passive: true });
+  // <base target="_top"> ทำให้ลิงก์ #… โหลดหน้าใหม่ จึงต้องเลื่อนเองในหน้าเดิม
+  links.forEach(a => a.addEventListener('click', ev => {
+    ev.preventDefault();
+    const el = document.getElementById(a.getAttribute('href').slice(1));
+    if (el) { el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); setTimeout(mark, 400); }
+  }));
   mark();
 })();
 

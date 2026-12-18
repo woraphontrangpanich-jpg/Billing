@@ -113,3 +113,10 @@ setTimeout(()=>{
   ok(rd2(()=>g('morningJob')({triggerUid:'T123'}))==='','morningJob runs from real trigger');
   ok(/เจ้าของ/.test(rd2(()=>g('setupRichMenu')())),'setupRichMenu blocked from web');
 },0);
+
+// ---- หน้าแรกรวมลิงก์ ----
+setTimeout(()=>{
+  vm.runInContext("ScriptApp.getService=function(){return {getUrl:function(){return 'https://x/exec'}}};HtmlService.createHtmlOutput=function(h){var o={html:h,setTitle:function(){return o},addMetaTag:function(){return o}};return o};",ctx);
+  const out=g('doGet')({parameter:{}});
+  ok(out.html && /\?p=upload/.test(out.html) && /\?p=admin/.test(out.html) && /\?p=dash/.test(out.html),'home page links all 3 pages');
+},0);

@@ -93,7 +93,7 @@ Do these in order. Don't skip the verification gates (✅).
    3. Copy the `/exec` URL.
    - With clasp: `clasp deploy -d "v1"` creates it. The access settings come from `appsscript.json` (`ANYONE_ANONYMOUS`, `USER_DEPLOYING`).
 8. **Verify end to end.** Do all 11 checks in `docs/02-install.md` "ขั้น 9". Minimum:
-   - `GET URL` → `LINE billing bot is running`.
+   - `GET URL` (no `?p=`) → the home page with 3 cards (upload, admin, dashboard).
    - `URL?p=upload` shows the branch list.
    - Upload 1 real report photo → status `รออนุมัติ`. A file appears in Drive at `รออนุมัติ/<สาขา>/<วันที่>/`.
    - `URL?p=admin`: the owner logs in → approve → green result with "อ่านได้ N แถว". Data is in the monthly sheet. The file moved to `<yyyy-MM>/<สาขา>/<วันที่>/`.
