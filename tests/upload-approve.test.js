@@ -120,3 +120,17 @@ setTimeout(()=>{
   const out=g('doGet')({parameter:{}});
   ok(out.html && /\?p=upload/.test(out.html) && /\?p=admin/.test(out.html) && /\?p=dash/.test(out.html),'home page links all 3 pages');
 },0);
+
+// ---- หน้าแรก: ลิงก์ Excel เฉพาะแอดมิน ----
+setTimeout(()=>{
+  vm.runInContext("PropertiesService.getScriptProperties=function(){return {getProperty:function(k){return k==='FOLDER_ID'?'F':null},getProperties:function(){return {'MS_2026-11':'idNOV','MS_2026-12':'idDEC','SHEET_ID':'main','GEMINI_API_KEY':'secret'}}}};monthFolder_=function(){return {getUrl:function(){return 'https://drive/folder'}}};Utilities.sleep=function(){};",ctx);
+  const out=g('homeSheets')('ADMIN-TEST');
+  ok(out.months.length===2&&out.months[0].url==='https://docs.google.com/spreadsheets/d/idDEC/edit'&&out.folder==='https://drive/folder','homeSheets lists month files newest first');
+  ok(!JSON.stringify(out).includes('secret')&&!JSON.stringify(out).includes('main'),'homeSheets exposes no other properties');
+  let e1='';try{g('homeSheets')('222222')}catch(e){e1=e.message}ok(/แอดมิน/.test(e1),'branch code cannot list Excel files');
+  let e2='';try{g('homeSheets')('wrong')}catch(e){e2=e.message}ok(/ไม่ถูกต้อง/.test(e2),'wrong code rejected');
+  const html=g('doGet')({parameter:{}}).html;
+  ok(!/docs\.google\.com|idDEC/.test(html),'public home page embeds no Excel links');
+  const js=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  let perr='';try{new Function(js)}catch(e){perr=e.message}ok(perr==='','home page script parses '+perr);
+},0);

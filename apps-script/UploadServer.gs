@@ -32,6 +32,37 @@ function appPage_(page) {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
+/** สคริปต์หน้าแรก: ใส่รหัสแอดมิน → ขอลิงก์ไฟล์ Excel รายเดือนจากเซิร์ฟเวอร์ (ไม่ฝังลิงก์ไว้ในหน้าสาธารณะ) */
+const HOME_JS_ = [
+  "var $=function(i){return document.getElementById(i)};",
+  "function esc(s){return String(s).replace(/[&<>\"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]})}",
+  "function show(r){var h='';r.months.forEach(function(m){h+='<a class=\"c\" style=\"'+(m.current?'border-color:#0f7a5c;background:#e1f1ea':'')+'\" href=\"'+esc(m.url)+'\" target=\"_blank\" rel=\"noopener\"><b>'+esc(m.label)+(m.current?' (เดือนนี้)':'')+'</b><span>เปิดตารางสรุปยอดของเดือนนี้ · เลือกสาขาที่ช่อง B2</span></a>'});",
+  "if(r.folder)h+='<a class=\"c\" href=\"'+esc(r.folder)+'\" target=\"_blank\" rel=\"noopener\"><b>โฟลเดอร์ รายงานรายเดือน</b><span>ไฟล์ทุกเดือนอยู่ที่นี่ (เปิดได้เมื่อบัญชี Google ได้รับสิทธิ์)</span></a>';",
+  "if(!r.months.length)h='<span>ยังไม่มีไฟล์รายเดือน (จะถูกสร้างตอนมีรายงานเข้าเป็นครั้งแรก)</span>';$('xo').innerHTML=h}",
+  "function go(code,quiet){$('xo').innerHTML='<span>กำลังโหลด…</span>';",
+  "google.script.run.withSuccessHandler(function(r){try{localStorage.setItem('adCode',code)}catch(e){}show(r)})",
+  ".withFailureHandler(function(e){$('xo').innerHTML=quiet?'':'<span style=\"color:#bf3b12\">'+esc(e.message||e)+'</span>'})",
+  ".homeSheets(code)}",
+  "$('xf').onsubmit=function(ev){ev.preventDefault();if($('xc').value)go($('xc').value.trim(),false)};",
+  "try{var s=localStorage.getItem('adCode');if(s)go(s,true)}catch(e){}"
+].join('\n');
+
+/** ลิงก์ไฟล์รายเดือนทั้งหมด — เฉพาะแอดมิน (หน้าแรกเปิดสาธารณะ จึงไม่ฝังลิงก์ไว้ในหน้า) */
+function homeSheets(code) {
+  const who = dashAuth_(code);
+  if (who.role !== 'แอดมิน') throw new Error('ต้องใช้รหัสแอดมิน');
+  const props = PropertiesService.getScriptProperties().getProperties();
+  const cur = 'MS_' + fmt_(new Date(), 'yyyy-MM');
+  const months = Object.keys(props).filter(k => /^MS_\d{4}-\d{2}$/.test(k)).sort().reverse().map(k => ({
+    label: monthLabel_(+k.slice(3, 7), +k.slice(8, 10)),
+    url: 'https://docs.google.com/spreadsheets/d/' + props[k] + '/edit',
+    current: k === cur,
+  }));
+  let folder = '';
+  try { folder = monthFolder_().getUrl(); } catch (e) { /* ไม่มีสิทธิ์/ยังไม่มี */ }
+  return { months: months, folder: folder };
+}
+
 /** หน้าแรก (เปิดลิงก์เว็บแอปเฉยๆ): รวมลิงก์ทุกหน้าพร้อมบอกว่าใครใช้หน้าไหน */
 function homePage_() {
   const base = ScriptApp.getService().getUrl() || '';
@@ -53,8 +84,12 @@ function homePage_() {
     card('?p=upload', 'ส่งรูปรายงาน', 'พนักงานสาขา · ทุกวันหลังปิดร้าน', 'ถ่ายรูปรายงาน 3 แบบ (ใบส่งของ, ขายปลีก, บัตร/โอน) แล้วกรอกยอดนับมือ') +
     card('?p=admin', 'อนุมัติรูป', 'แอดมิน · ต้องใช้รหัสแอดมิน', 'ตรวจรูปที่พนักงานส่ง แล้วกดอนุมัติ ระบบจะให้ AI อ่านและลงชีตให้เอง') +
     card('?p=dash', 'แดชบอร์ดยอดขาย', 'แอดมิน/พนักงาน · ใช้รหัสของตัวเอง', 'ดูยอดขายรายวัน/เดือน/ปี เทียบเดือนก่อนและปีก่อน แยกสาขา ลูกค้า ค้างรับ') +
+    '<section class="c" id="xl"><b>ตารางสรุปยอด (Excel / Google Sheets)</b><span class="w">แอดมิน · ใส่รหัสแอดมินเพื่อดูลิงก์</span>' +
+    '<form id="xf" style="display:flex;gap:8px;margin-top:6px"><input id="xc" type="password" autocomplete="off" placeholder="รหัสแอดมิน" aria-label="รหัสแอดมิน" style="flex:1;min-height:44px;padding:0 12px;border:1px solid #dce3df;border-radius:10px;font:inherit">' +
+    '<button style="min-height:44px;padding:0 18px;border:0;border-radius:10px;background:#0c3b31;color:#fff;font:inherit;font-weight:600;cursor:pointer">ดูลิงก์</button></form>' +
+    '<div id="xo" style="display:grid;gap:8px;margin-top:8px"></div></section>' +
     '<h2>ลำดับการใช้งาน</h2><ol><li>พนักงานส่งรูปที่หน้า "ส่งรูปรายงาน"</li><li>แอดมินกด "อนุมัติ" ที่หน้า "อนุมัติรูป"</li><li>ดูผลที่ "แดชบอร์ด" หรือในไฟล์ Google Sheets รายเดือน (โฟลเดอร์ "รายงานรายเดือน" ใน Drive)</li></ol>' +
-    '</main></body></html>';
+    '</main><script>' + HOME_JS_ + '</script></body></html>';
   return HtmlService.createHtmlOutput(html).setTitle('ไทยสวัสดิ์เภสัช · ระบบบิลรายวัน')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
