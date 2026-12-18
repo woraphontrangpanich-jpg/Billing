@@ -18,7 +18,7 @@ const MSS=mkSS(); MSS.insertSheet('Sheet1');
 const MAINSS=mkSS(); ['พนักงาน','ไฟล์รายเดือน','bills','items','errors'].forEach(n=>MAINSS.insertSheet(n));
 const ctx={
  PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]||null,setProperty:(k,v)=>props[k]=v,getProperties:()=>props,deleteProperty:k=>delete props[k]})},
- SpreadsheetApp:{create:()=>MSS,openById:(id)=>id==='main'?MAINSS:MSS,newDataValidation:()=>({requireValueInList(){return this},setAllowInvalid(){return this},build(){return{}}}),BorderStyle:{SOLID:1}},
+ SpreadsheetApp:{create:()=>MSS,openById:(id)=>id==='main'?MAINSS:MSS,newDataValidation:()=>({requireValueInList(){return this},requireNumberBetween(){return this},requireNumberGreaterThan(){return this},setHelpText(){return this},setAllowInvalid(){return this},build(){return{}}}),BorderStyle:{SOLID:1}},
  DriveApp:{getFileById:()=>({moveTo(){}}),getFolderById:()=>({getFoldersByName:()=>({hasNext:()=>false}),createFolder:()=>({})})},
  LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
  CacheService:{getScriptCache:()=>({get:()=>null,put(){},remove(){}})},
@@ -60,3 +60,27 @@ ok(/ขายส่ง 1,841\.98/.test(dm)&&/BBL 716\.98/.test(dm)&&/สด 120\
 ok(/ขาด\/เกิน ส่ง 0\.00 ✓/.test(dm),'wholesale reconciliation = 0');
 ok(/ขาด 1\.00/.test(dm),'retail shortage detected (220+0+49-270)');
 ok(MSS.sheets['ยอดนับมือ'].d.length===2,'manual counts merged into one row per branch/day');
+
+// ---- ฟอร์มสรุปฉบับ 17 ธ.ค. 69 + ชีตปรับยอด ----
+const SUM=MSS.sheets['สรุปยอด'], ADJ=MSS.sheets['ปรับยอด'];
+ok(!!ADJ && JSON.stringify(ADJ.d[0])===JSON.stringify(['วันที่ (1-31)','สาขา','ประเภทการปรับ','จำนวนเงินที่หัก','หมายเหตุ / อ้างอิง']),'ปรับยอด sheet created with headers');
+ok(/^=IF\(AND\(B14="",I14=""\),"",SUM\(B14,I14\)\)$/.test(SUM.fm['14,17']),'col Q = รวมยอดขาย ปลีก+ส่ง');
+ok(/^=IF\(AND\(G14="",P14=""\),"",SUM\(G14,P14\)\)$/.test(SUM.fm['14,18']),'col R = ขาด/เกิน รวมร้าน');
+ok(/DAY\(\$A14\)/.test(SUM.fm['14,3'])&&/PP หักจ่ายสด/.test(SUM.fm['14,3']),'PP column subtracts adjustments');
+ok(/BBL หักรายการอื่น/.test(SUM.fm['14,10'])&&/ค้างรับหักที่โอนแล้ว/.test(SUM.fm['14,14']),'BBL and receivable columns subtract adjustments');
+ok(!/\$R\$2/.test(Object.values(SUM.fm).join('')),'branch filter moved out of column R (R is now a visible column)');
+ok(/\$T\$2/.test(SUM.fm['14,2'])&&SUM.fm['T2']&&/\$B\$2/.test(SUM.fm['T2']),'branch filter lives in hidden column T');
+ok(/UNIQUE|TEXTJOIN/.test(SUM.fm['A43']||''),'adjustment note formula present (row 43)');
+ok(/หลังบ้าน/.test(JSON.stringify(SUM.d[3]))&&/เฉพาะ พนง\./.test(JSON.stringify(SUM.d[3]))&&/สุทธิหักสด/.test(JSON.stringify(SUM.d[3])),'headers follow the 17 Dec form');
+// ปรับยอด ใช้ในข้อความกระทบยอด: BBL 716.98 หัก 300 -> ขาด 300
+const before=M.dayTotals_(ss,'สาขา 2','2026-12-09');
+ADJ.d.push([9,'สาขา 2','BBL หักรายการอื่น',300,'ค่าเช่า']);
+ADJ.d.push([9,'สาขา 2','ค้างรับหักที่โอนแล้ว',141,'']);
+ADJ.d.push([10,'สาขา 2','BBL หักรายการอื่น',999,'คนละวัน']);
+ADJ.d.push([9,'สาขา 3','BBL หักรายการอื่น',888,'คนละสาขา']);
+const after=M.dayTotals_(ss,'สาขา 2','2026-12-09');
+ok(after.adj.bbl===300&&after.adj.credit===141&&after.adj.pp===0,'adjustments filtered by branch and day');
+ok(Math.abs((after.bblNet)-(before.bbl-300))<0.005&&Math.abs(after.creditNet-(before.credit-141))<0.005,'net BBL/receivable after adjustments');
+ok(Math.abs(after.diffW-(before.diffW-300-141))<0.005,'wholesale diff uses net values');
+const dm2=M.dayMessage_(ss,'สาขา 2','2026-12-09');
+ok(/ปรับยอด: BBL หักรายการอื่น 300\.00 \(ค่าเช่า\)/.test(dm2)&&/ขายส่ง 1,841\.98/.test(dm2)&&/BBL 416\.98 \(หัก 300\.00\)/.test(dm2),'message lists adjustments; printed-total checks still use raw totals');

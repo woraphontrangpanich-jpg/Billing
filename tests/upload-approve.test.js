@@ -41,7 +41,7 @@ ensureSheet_=function(ss,name,H){let s=ss.getSheetByName(name);if(!s){s=ss.inser
 findHash_=function(h){return __hash.indexOf(h)>=0?{when:'01/01',result:'x'}:null;};
 saveHash_=function(h){__hash.push(h);};
 branches_=function(){return ['สาขา 2','สาขา 1'];};
-settings_=function(){return {ADMIN_CODES:['ADMIN-CHANGE-ME'],BRANCHES:{'สาขา 2':'222222'},UPLOAD_PIN:globalThis.__pin||''};};
+settings_=function(){return {ADMIN_CODES:['ADMIN-TEST'],BRANCHES:{'สาขา 2':'222222'},UPLOAD_PIN:globalThis.__pin||''};};
 readDoc_=function(){return globalThis.__doc;};
 processReport_=function(doc,ctx){__saved.push(ctx);return {out:{rows:3},branch:doc.branch?'สาขา 2':ctx.fallbackBranch,iso:doc.iso||'2026-12-17',dateWarn:''};};
 reportPageMessage_=function(no,doc,out,b){return 'รายงาน '+b+' '+out.rows+' แถว';};
@@ -72,32 +72,32 @@ let st=g('upStatus')([r.id,'nope']); ok(st.length===1&&st[0].status==='รออ
 // admin auth
 ok(/รหัส/.test(rd(()=>g('adList')('WRONG'))),'admin wrong code');
 ok(/แอดมิน/.test(rd(()=>g('adList')('222222'))),'branch code is not admin');
-let L=g('adList')('admin-change-me'); ok(L.pending.length===3,'pending list '+L.pending.length);
+let L=g('adList')('admin-test'); ok(L.pending.length===3,'pending list '+L.pending.length);
 ok(L.pending.some(x=>x.type==='ยอดนับมือ'&&x.vals.drawer===16221&&x.vals.foo===undefined),'manual vals');
-const img=g('adImage')('ADMIN-CHANGE-ME',r.id); ok(/^data:image\/jpeg;base64,/.test(img),'adImage data url');
+const img=g('adImage')('ADMIN-TEST',r.id); ok(/^data:image\/jpeg;base64,/.test(img),'adImage data url');
 // edit
-g('adEdit')('ADMIN-CHANGE-ME',r.id,'สาขา 1',today); ok(created[0].folder==='root/รออนุมัติ/สาขา 1/'+today,'edit moves file '+created[0].folder);
+g('adEdit')('ADMIN-TEST',r.id,'สาขา 1',today); ok(created[0].folder==='root/รออนุมัติ/สาขา 1/'+today,'edit moves file '+created[0].folder);
 // approve image
 vm.runInContext("globalThis.__doc={doc_kind:'wholesale_delivery_report',branch:'สาขา 2',iso:'2026-12-17'}",ctx);
-let ap=g('adApprove')('ADMIN-CHANGE-ME',r.id);
+let ap=g('adApprove')('ADMIN-TEST',r.id);
 ok(ap.ok&&/สาขา 2/.test(ap.message),'approve ok '+ap.message);
 ok(ap.warns.some(w=>/ไม่ตรง/.test(w)),'date-mismatch warning '+JSON.stringify(ap.warns));
 ok(ap.warns.some(w=>/ผู้ส่งเลือก/.test(w)),'branch-mismatch warning');
 ok(created[0].folder==='root/2026-12/สาขา 2/2026-12-17','approved folder '+created[0].folder);
-ok(g('adList')('ADMIN-CHANGE-ME').pending.length===2,'approved leaves pending');
-ok(/ดำเนินการไปแล้ว/.test(rd(()=>g('adApprove')('ADMIN-CHANGE-ME',r.id))),'double approve blocked');
+ok(g('adList')('ADMIN-TEST').pending.length===2,'approved leaves pending');
+ok(/ดำเนินการไปแล้ว/.test(rd(()=>g('adApprove')('ADMIN-TEST',r.id))),'double approve blocked');
 // failing read keeps retryable
 vm.runInContext("globalThis.__doc=null; readDoc_=function(){throw new Error('429')};",ctx);
-ap=g('adApprove')('ADMIN-CHANGE-ME',r2.id); ok(!ap.ok&&/อ่านรูปไม่สำเร็จ/.test(ap.message),'gemini failure reported');
-L=g('adList')('ADMIN-CHANGE-ME'); ok(L.pending.some(x=>x.id===r2.id&&x.status==='อ่านไม่สำเร็จ'),'failed item stays pending');
+ap=g('adApprove')('ADMIN-TEST',r2.id); ok(!ap.ok&&/อ่านรูปไม่สำเร็จ/.test(ap.message),'gemini failure reported');
+L=g('adList')('ADMIN-TEST'); ok(L.pending.some(x=>x.id===r2.id&&x.status==='อ่านไม่สำเร็จ'),'failed item stays pending');
 // reject
-g('adReject')('ADMIN-CHANGE-ME',r2.id,'รูปเบลอ'); ok(created[1].folder==='root/ไม่ผ่าน/สาขา 2/'+today,'reject folder '+created[1].folder);
+g('adReject')('ADMIN-TEST',r2.id,'รูปเบลอ'); ok(created[1].folder==='root/ไม่ผ่าน/สาขา 2/'+today,'reject folder '+created[1].folder);
 st=g('upStatus')([r2.id]); ok(st[0].status==='ไม่ผ่าน'&&st[0].reason==='รูปเบลอ','staff sees reject reason');
 // same image can be re-sent after reject
 ok(!!g('upSend')(Object.assign({},P,{b64:b64b,pin:''})).id,'rejected image can be re-sent');
 // manual approve
 vm.runInContext("monthSS_=function(){return {}};saveManual_=function(ss,b,iso,v,who){return {'เงินสดเก๊ะปลีก (รวม พนง.)':v.drawer,'โอน K SHOP (จริง)':v.kshop}};addBranch_=function(){};dayMessage_=function(){return 'วัน OK'};",ctx);
-ap=g('adApprove')('ADMIN-CHANGE-ME',m.id); ok(ap.ok&&/16,221|16221/.test(ap.message),'manual approve '+ap.message);
+ap=g('adApprove')('ADMIN-TEST',m.id); ok(ap.ok&&/16,221|16221/.test(ap.message),'manual approve '+ap.message);
 // owner guard
 ok(/เจ้าของ/.test(rd(()=>g('resetAllData')())),'resetAllData blocked from web');
 ok(/เจ้าของ/.test(rd(()=>g('setup')())),'setup blocked from web');

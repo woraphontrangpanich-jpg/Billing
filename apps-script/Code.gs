@@ -64,7 +64,7 @@ const LEGACY_SHEETS = ['ขายส่ง', 'ขายปลีก', 'ขาย
 /* ---- ไฟล์รายเดือน ---- */
 const SH = {
   SUMMARY: 'สรุปยอด', CASH: 'เงินสด', TRANSFER: 'เงินโอน', MANUAL: 'ยอดนับมือ',
-  RTV: 'บิลขายปลีก', WSV: 'ใบส่งของขายส่ง', AR: 'ค้างรับ',
+  RTV: 'บิลขายปลีก', WSV: 'ใบส่งของขายส่ง', AR: 'ค้างรับ', ADJ: 'ปรับยอด',
   WS: 'ขายส่ง', RT: 'ขายปลีก', CD: 'ขายปลีก_โอน', TOT: 'ยอดท้ายรายงาน', IMG: 'ประวัติรูป',
 };
 const WS_H = ['วันที่ขาย', 'สาขา', 'ลำดับ', 'ชื่อลูกค้า', 'เลขที่ใบส่งของ', 'จำนวนเงิน', 'จ่ายแล้ว', 'ค้างรับ',
@@ -101,6 +101,11 @@ const MAN_FIELDS = [
   { f: 'coupon', col: 'คูปอง (ใบ)', label: 'คูปอง' },
   { f: 'expW', col: 'คชจ.ขายส่ง', label: 'คชจส่ง' },
 ];
+/** ชีต "ปรับยอด": แอดมินพิมพ์เองเมื่อยอดในรายงานต้องหักรายการที่ไม่ใช่ยอดขาย (ค่าเช่า, จ่ายสดซ้อนในรายงาน PP, ลูกค้าโอนแล้ว ฯลฯ)
+ *  วันที่ใส่เป็นเลขวัน 1–31 ของเดือนในไฟล์นั้น (กันปัญหาพิมพ์ปี พ.ศ./ค.ศ. สลับกัน) จำนวนเงินใส่เป็นเลขบวกที่ "หักออก" */
+const ADJ_H = ['วันที่ (1-31)', 'สาขา', 'ประเภทการปรับ', 'จำนวนเงินที่หัก', 'หมายเหตุ / อ้างอิง'];
+const ADJ_PP = 'PP หักจ่ายสด', ADJ_BBL = 'BBL หักรายการอื่น', ADJ_AR = 'ค้างรับหักที่โอนแล้ว';
+const ADJ_TYPES = [ADJ_PP, ADJ_BBL, ADJ_AR];
 const MANUAL_EXAMPLE = 'เก๊ะ 16221 kshop 17240 คชจปลีก 0 คชจส่ง 0 คูปอง 0';
 
 /* =========================  ตั้งค่า  ========================= */
@@ -690,6 +695,7 @@ function checkSettings_() {
     c = normCode_(c);
     if (!c) return errs.push(who + ' ไม่มีรหัส');
     if (/\s/.test(c)) errs.push(who + ' รหัสมีเว้นวรรค');
+    if (/CHANGE-?ME/i.test(c)) errs.push(who + ' ยังเป็นรหัสตัวอย่าง (CHANGE-ME) — เปลี่ยนเป็นรหัสของร้าน หรือลบบรรทัดสาขาที่ไม่มี');
     if (seen[c]) errs.push('รหัส ' + c + ' ซ้ำกัน (' + seen[c] + ' กับ ' + who + ')');
     seen[c] = who;
   };
@@ -1241,8 +1247,27 @@ function rng_(sheet, H, field, full) {
   return "'" + sheet + "'!" + L + (full ? ':' : '2:') + L;
 }
 
+/** สร้างชีต "ปรับยอด" (ถ้ายังไม่มี) พร้อมตัวเลือกประเภท/ตรวจค่า */
+function ensureAdj_(ss) {
+  const sh = ensureSheet_(ss, SH.ADJ, ADJ_H);
+  sh.getRange('A2:A').setNumberFormat('0');
+  sh.getRange('D2:D').setNumberFormat('#,##0.00');
+  sh.getRange('A1:E1').setBackground('#FFF2CC').setFontWeight('bold');
+  [90, 100, 170, 120, 320].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+  sh.setFrozenRows(1);
+  sh.getRange('A2:A1000').setDataValidation(SpreadsheetApp.newDataValidation().requireNumberBetween(1, 31).setAllowInvalid(false)
+    .setHelpText('ใส่เลขวัน 1–31 ของเดือนในไฟล์นี้').build());
+  sh.getRange('C2:C1000').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(ADJ_TYPES, true).setAllowInvalid(false).build());
+  sh.getRange('D2:D1000').setDataValidation(SpreadsheetApp.newDataValidation().requireNumberGreaterThan(0).setAllowInvalid(false)
+    .setHelpText('ใส่เป็นเลขบวก = จำนวนที่หักออก').build());
+  return sh;
+}
+
 function updateBranchLists_(ss) {
   const list = [ALL_BRANCHES].concat(branches_());
+  const adj = ss.getSheetByName(SH.ADJ);
+  if (adj && branches_().length) adj.getRange('B2:B1000').setDataValidation(
+    SpreadsheetApp.newDataValidation().requireValueInList(branches_(), true).setAllowInvalid(false).build());
   const rule = SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(false).build();
   [SH.SUMMARY].concat(VIEW_SHEETS).forEach(n => {
     const sh = ss.getSheetByName(n);
@@ -1253,27 +1278,36 @@ function updateBranchLists_(ss) {
   });
 }
 
-/** ตารางสรุปยอดตามฟอร์ม A4 ของร้าน — เลือกสาขาที่ B2 (มี "ทุกสาขา") ทุกช่องเป็นสูตร */
+/** ตารางสรุปยอดตามฟอร์ม A4 ของร้าน (ฉบับ 17 ธ.ค. 69: ปลีก / ส่ง / รวมปลีก+ส่ง) — เลือกสาขาที่ B2 (มี "ทุกสาขา") ทุกช่องเป็นสูตร
+ *  คอลัมน์ A–R = ตามฟอร์ม, S = ช่องช่วย "รับช่องทางอื่น" (ของระบบ), T = ตัวกรองสาขา (ซ่อน)
+ *  ยอดที่ต้องหักด้วยมือ (PP หักจ่ายสด / BBL หักรายการอื่น / ค้างรับหักที่โอนแล้ว) อ่านจากชีต "ปรับยอด" */
 function buildSummary_(ss, y, m) {
   const sh = ss.getSheetByName(SH.SUMMARY);
   const days = new Date(y, m, 0).getDate();
-  sh.getRange('A1').setFormula('="แบบฟอร์มสรุปยอดขายและกระทบยอดเงินประจำวัน (แยกแผนกขายปลีก และ ขายส่ง) — "&B2&" — ' + monthLabel_(y, m) + '"')
+  const LASTC = 19;                         // คอลัมน์สุดท้ายที่แสดง (S)
+  const FILT = '$T$2';
+  sh.getRange('A1').setFormula('="แบบฟอร์มสรุปยอดขายและกระทบยอดเงินประจำวัน (แยกแผนกขายปลีก ขายส่ง และรวมปลีก+ส่ง) — "&B2')
     .setFontWeight('bold').setFontSize(14);
   sh.getRange('A2').setValue('สาขา ▸').setFontWeight('bold').setHorizontalAlignment('right');
   sh.getRange('B2:C2').merge().setBackground('#FFF2CC').setFontWeight('bold').setHorizontalAlignment('center');
-  sh.getRange('D2').setValue('ช่องสีเหลือง = ยอดนับมือที่พนักงานพิมพ์ใน LINE (แก้ได้ที่ชีต "ยอดนับมือ") · ช่องอื่นคำนวณจากรูปรายงาน · คูปองนับเป็นจำนวนใบ ไม่นำมาบวกยอดเงิน')
+  const imgT = rng_(SH.IMG, IMG_H, 'บันทึกเมื่อ'), manT = rng_(SH.MANUAL, MAN_H, 'บันทึกเมื่อ');
+  sh.getRange('D2').setFormula('="เดือน: ' + monthLabel_(y, m) + '  |  อัปเดตข้อมูลล่าสุด "&IFERROR(TEXT(MAX(' + imgT + ',' + manT +
+    '),"dd/mm/yy HH:mm")&" น.","-")&"  |  ช่องสีเหลือง = ยอดนับมือ (แก้ที่ชีต ยอดนับมือ) · PP/BBL/ค้างรับ ปรับยอดที่ชีต ปรับยอด"')
     .setFontColor('#666666');
-  sh.getRange('R2').setFormula('=IF($B$2="' + ALL_BRANCHES + '","*",$B$2)');
+  sh.getRange(FILT.replace(/\$/g, '')).setFormula('=IF($B$2="' + ALL_BRANCHES + '","*",$B$2)');
   sh.getRange('A3').setValue('วันที่').setBackground('#333333').setFontColor('#ffffff').setFontWeight('bold');
-  sh.getRange('B3:H3').merge().setValue('1. แผนกขายปลีกหน้าร้าน (เก๊ะขายปลีก / บัญชี K SHOP)')
+  sh.getRange('B3:H3').merge().setValue('1. แผนกขายปลีกหน้าร้าน (ใบส่งเงินชื่อพนักงาน / บัญชี K SHOP)')
     .setBackground('#1F4E78').setFontColor('#ffffff').setFontWeight('bold').setHorizontalAlignment('center');
-  sh.getRange('I3:P3').merge().setValue('2. แผนกขายส่งหลังบ้าน (ใบส่งของ / บัญชี BBL & ออมสิน)')
+  sh.getRange('I3:P3').merge().setValue('2. แผนกขายส่งหลังบ้าน (บรรทัด "หลังบ้าน" + รายงานใบส่งของ / BBL & ออมสิน)')
     .setBackground('#385723').setFontColor('#ffffff').setFontWeight('bold').setHorizontalAlignment('center');
-  const head = ['วันที่', 'ขายปลีก\n(ระบบ)', 'โอนรายงาน\nPP', 'โอน K SHOP\n(จริง)', 'คชจ.\nปลีก', 'เงินสดเก๊ะปลีก\n(รวม พนง.)',
-    'ขาด / เกิน\n(ปลีก)', 'คูปอง\n(จำนวนใบ)', 'ยอดขายส่ง\n(ระบบ)', 'ส่งโอน\nBBL', 'ส่งโอน\nออมสิน', 'เงินสดขายส่ง\n(หลังร้าน)',
-    'คชจ.\nขายส่ง', 'ลูกค้าส่งเครดิต\n(ค้างรับ)', 'รวมรับจริง\n(ขายส่ง)', 'ขาด / เกิน\n(ส่ง)', 'รับช่องทางอื่น\n(K SHOP/โอนอื่น/ไม่ระบุ)'];
-  sh.getRange('Q4').setBackground('#FCE4D6');
-  sh.getRange(4, 1, 1, 17).setValues([head]).setFontWeight('bold').setWrap(true)
+  sh.getRange('Q3:R3').merge().setValue('3. รวมปลีก+ส่ง')
+    .setBackground('#5B2C83').setFontColor('#ffffff').setFontWeight('bold').setHorizontalAlignment('center');
+  sh.getRange('S3').setValue('ช่วยคำนวณ').setBackground('#7F7F7F').setFontColor('#ffffff').setFontWeight('bold').setHorizontalAlignment('center');
+  const head = ['วันที่', 'ขายปลีก\n(ระบบ)', 'โอนรายงาน PP\n(สุทธิหักสด)', 'โอน K SHOP\n(จริง)', 'คชจ.\nปลีก', 'เงินสดเก๊ะปลีก\n(เฉพาะ พนง.)',
+    'ขาด / เกิน\n(ปลีก)', 'คูปอง\n(จำนวนใบ)', 'ยอดขายส่ง\n(ระบบ)', 'ส่งโอน\nBBL', 'ส่งโอน\nออมสิน', 'เงินสดขายส่ง\n(หลังบ้าน)',
+    'คชจ.\nขายส่ง', 'ลูกค้าส่งเครดิต\n(ค้างรับ)', 'รวมรับจริง\n(ขายส่ง)', 'ขาด / เกิน\n(ส่ง)',
+    'รวมยอดขาย\n(ปลีก+ส่ง)', 'ขาด / เกิน\n(รวมร้าน)', 'รับช่องทางอื่น\n(K SHOP/โอนอื่น/ไม่ระบุ)'];
+  sh.getRange(4, 1, 1, LASTC).setValues([head]).setFontWeight('bold').setWrap(true)
     .setHorizontalAlignment('center').setVerticalAlignment('middle');
   sh.getRange('A4').setBackground('#EDEDED');
   sh.getRange('B4:F4').setBackground('#D9E1F2');
@@ -1281,33 +1315,42 @@ function buildSummary_(ss, y, m) {
   sh.getRange('H4').setBackground('#EDEDED');
   sh.getRange('I4:N4').setBackground('#E2EFDA');
   sh.getRange('O4:P4').setBackground('#F0F7EC');
+  sh.getRange('Q4:R4').setBackground('#E8DAF2');
+  sh.getRange('S4').setBackground('#FCE4D6');
   sh.setRowHeight(4, 42);
 
   const rep = (sheet, H, field, extra) => 'SUMIFS(' + rng_(sheet, H, field) + ',' + rng_(sheet, H, 'วันที่ขาย') + ',$A{r},' +
-    rng_(sheet, H, 'สาขา') + ',$R$2' + (extra || '') + ')';
+    rng_(sheet, H, 'สาขา') + ',' + FILT + (extra || '') + ')';
   const auto = (expr) => '=IF($A{r}="","",LET(x,' + expr + ',IF(x=0,"",x)))';
+  // ยอดที่หักจากชีต "ปรับยอด" (วันในชีตเป็นเลข 1–31 เทียบกับ DAY ของแถว)
+  const adj = (type) => 'SUMIFS(' + rng_(SH.ADJ, ADJ_H, 'จำนวนเงินที่หัก') + ',' + rng_(SH.ADJ, ADJ_H, 'วันที่ (1-31)') + ',DAY($A{r}),' +
+    rng_(SH.ADJ, ADJ_H, 'สาขา') + ',' + FILT + ',' + rng_(SH.ADJ, ADJ_H, 'ประเภทการปรับ') + ',"' + type + '")';
   const manD = rng_(SH.MANUAL, MAN_H, 'วันที่'), manB = rng_(SH.MANUAL, MAN_H, 'สาขา');
-  const manual = (field) => '=IF($A{r}="","",IF(COUNTIFS(' + manD + ',$A{r},' + manB + ',$R$2)=0,"",SUMIFS(' +
-    rng_(SH.MANUAL, MAN_H, field) + ',' + manD + ',$A{r},' + manB + ',$R$2)))';
+  const manual = (field) => '=IF($A{r}="","",IF(COUNTIFS(' + manD + ',$A{r},' + manB + ',' + FILT + ')=0,"",SUMIFS(' +
+    rng_(SH.MANUAL, MAN_H, field) + ',' + manD + ',$A{r},' + manB + ',' + FILT + ')))';
   const meth = (v) => ',' + rng_(SH.WS, WS_H, 'วิธีชำระ') + ',"' + v + '"';
   const cols = {
     2: auto(rep(SH.RT, RT_H, 'หลังลด')),
-    3: auto(rep(SH.CD, CD_H, 'รวมทั้งหมด')),
+    3: auto(rep(SH.CD, CD_H, 'รวมทั้งหมด') + '-' + adj(ADJ_PP)),
     4: manual('โอน K SHOP (จริง)'),
     5: manual('คชจ.ปลีก'),
     6: manual('เงินสดเก๊ะปลีก (รวม พนง.)'),
     7: '=IF(OR(B{r}="",COUNT(D{r},E{r},F{r})=0),"",(N(D{r})+N(E{r})+N(F{r}))-B{r})',
     8: manual('คูปอง (ใบ)'),
     9: auto(rep(SH.WS, WS_H, 'จำนวนเงิน')),
-    10: auto(rep(SH.WS, WS_H, 'จ่ายแล้ว', meth('โอน BBL'))),
+    10: auto(rep(SH.WS, WS_H, 'จ่ายแล้ว', meth('โอน BBL')) + '-' + adj(ADJ_BBL)),
     11: auto(rep(SH.WS, WS_H, 'จ่ายแล้ว', meth('โอน ออมสิน'))),
     12: auto(rep(SH.WS, WS_H, 'จ่ายแล้ว', meth('เงินสด'))),
     13: manual('คชจ.ขายส่ง'),
-    14: auto(rep(SH.WS, WS_H, 'ค้างรับ')),
-    15: '=IF(I{r}="","",SUM(J{r}:N{r})+N(Q{r}))',
-    16: '=IF(I{r}="","",O{r}-I{r})',
+    14: auto(rep(SH.WS, WS_H, 'ค้างรับ') + '-' + adj(ADJ_AR)),
+    15: '=IF(AND(SUM(J{r}:N{r})=0,N(S{r})=0),"",SUM(J{r}:N{r})+N(S{r}))',
+    16: '=IF(I{r}="","",N(O{r})-I{r})',
+    17: '=IF(AND(B{r}="",I{r}=""),"",SUM(B{r},I{r}))',
+    18: '=IF(AND(G{r}="",P{r}=""),"",SUM(G{r},P{r}))',
     // จ่ายแล้วที่ไม่ใช่ BBL/ออมสิน/เงินสด (เช่น K SHOP, ธนาคารอื่น, ลายมืออ่านไม่ออก) — ไม่มีในแบบฟอร์มเดิม
-    17: '=IF($A{r}="","",LET(x,' + rep(SH.WS, WS_H, 'จ่ายแล้ว') + '-N(J{r})-N(K{r})-N(L{r}),IF(ABS(x)<0.005,"",x)))',
+    // คิดจากยอดดิบ (ไม่รวมการปรับยอด) เพื่อไม่ให้ยอดที่หักไปโผล่ในช่องนี้
+    19: '=IF($A{r}="","",LET(x,' + rep(SH.WS, WS_H, 'จ่ายแล้ว') + '-' + rep(SH.WS, WS_H, 'จ่ายแล้ว', meth('โอน BBL')) + '-' +
+      rep(SH.WS, WS_H, 'จ่ายแล้ว', meth('โอน ออมสิน')) + '-' + rep(SH.WS, WS_H, 'จ่ายแล้ว', meth('เงินสด')) + ',IF(ABS(x)<0.005,"",x)))',
   };
 
   const weeks = [[1, 7, 5, 12], [8, 14, 13, 20], [15, 21, 21, 28], [22, 28, 29, 36], [29, 31, 37, 40]];
@@ -1315,44 +1358,52 @@ function buildSummary_(ss, y, m) {
   weeks.forEach(([d1, d2, r1, rs], wi) => {
     const n = rs - r1;
     const dates = [], f = {};
-    for (let c = 2; c <= 17; c++) f[c] = [];
+    for (let c = 2; c <= LASTC; c++) f[c] = [];
     for (let i = 0; i < n; i++) {
       const d = d1 + i, r = r1 + i;
       const ok = d <= Math.min(d2, days);
       dates.push([ok ? toDate_(y + '-' + pad2_(m) + '-' + pad2_(d)) : '']);
-      for (let c = 2; c <= 17; c++) f[c].push([ok ? cols[c].replace(/\{r\}/g, r) : '']);
+      for (let c = 2; c <= LASTC; c++) f[c].push([ok ? cols[c].replace(/\{r\}/g, r) : '']);
     }
     sh.getRange(r1, 1, n, 1).setValues(dates);
-    for (let c = 2; c <= 17; c++) sh.getRange(r1, c, n, 1).setFormulas(f[c]);
+    for (let c = 2; c <= LASTC; c++) sh.getRange(r1, c, n, 1).setFormulas(f[c]);
     sh.getRange(rs, 1).setValue('รวมสัปดาห์ ' + (wi + 1));
     const sums = [];
-    for (let c = 2; c <= 17; c++) { const L = colLetter_(c); sums.push('=SUM(' + L + r1 + ':' + L + (rs - 1) + ')'); }
-    sh.getRange(rs, 2, 1, 16).setFormulas([sums]);
-    sh.getRange(rs, 1, 1, 17).setFontWeight('bold').setBackground('#F2F2F2');
+    for (let c = 2; c <= LASTC; c++) { const L = colLetter_(c); sums.push('=SUM(' + L + r1 + ':' + L + (rs - 1) + ')'); }
+    sh.getRange(rs, 2, 1, LASTC - 1).setFormulas([sums]);
+    sh.getRange(rs, 1, 1, LASTC).setFontWeight('bold').setBackground('#F2F2F2');
     subRows.push(rs);
   });
   sh.getRange(41, 1).setValue('รวมทั้งเดือน');
   const tot = [];
-  for (let c = 2; c <= 17; c++) { const L = colLetter_(c); tot.push('=' + subRows.map(r => L + r).join('+')); }
-  sh.getRange(41, 2, 1, 16).setFormulas([tot]);
-  sh.getRange(41, 1, 1, 17).setFontWeight('bold').setBackground('#DDEBF7');
+  for (let c = 2; c <= LASTC; c++) { const L = colLetter_(c); tot.push('=' + subRows.map(r => L + r).join('+')); }
+  sh.getRange(41, 2, 1, LASTC - 1).setFormulas([tot]);
+  sh.getRange(41, 1, 1, LASTC).setFontWeight('bold').setBackground('#DDEBF7');
   sh.getRange('A42').setValue('วิธีคำนวณ:   • [ขาด/เกิน ปลีก] = (โอน K SHOP จริง + คชจ.ปลีก + เงินสดเก๊ะปลีก) - ขายปลีกระบบ   |   ' +
     '• [คูปอง (ใบ)] = บันทึกจำนวนใบเป็นหลักฐาน ไม่นำมาบวกยอดเงิน   |   ' +
     '• [ขาด/เกิน ส่ง] = (BBL + ออมสิน + เงินสดขายส่ง + คชจ.ส่ง + ลูกค้าส่งเครดิต + รับช่องทางอื่น) - ยอดขายส่งระบบ   |   ' +
-    '• [รับช่องทางอื่น] = จ่ายแล้วผ่าน K SHOP / ธนาคารอื่น / ลายมืออ่านไม่ออก (ดูรายละเอียดที่ชีต ใบส่งของขายส่ง)');
+    '• [รวมปลีก+ส่ง] = ขายปลีก + ขายส่ง และ ขาด/เกิน ปลีก + ขาด/เกิน ส่ง   |   ' +
+    '• [รับช่องทางอื่น] = จ่ายแล้วผ่าน K SHOP / ธนาคารอื่น / ลายมืออ่านไม่ออก (ดูรายละเอียดที่ชีต ใบส่งของขายส่ง)   |   ' +
+    '• [สุทธิ] ช่อง PP / BBL / ค้างรับ = ยอดจากรายงาน หักรายการในชีต "ปรับยอด"');
+  // หมายเหตุปรับยอดของสาขาที่เลือก (ว่างถ้าไม่มีรายการ)
+  const aD = rng_(SH.ADJ, ADJ_H, 'วันที่ (1-31)'), aB = rng_(SH.ADJ, ADJ_H, 'สาขา'), aT = rng_(SH.ADJ, ADJ_H, 'ประเภทการปรับ'),
+    aA = rng_(SH.ADJ, ADJ_H, 'จำนวนเงินที่หัก'), aN = rng_(SH.ADJ, ADJ_H, 'หมายเหตุ / อ้างอิง');
+  sh.getRange('A43').setFormula('=LET(x,TEXTJOIN("  |  ",TRUE,ARRAYFORMULA(IF((' + aD + '<>"")*(' + aA + '<>"")*((' + FILT + '="*")+(' + aB + '=' + FILT +
+    ')>0),TEXT(' + aD + ',"00")&"/' + pad2_(m) + ' "&' + aT + '&" "&TEXT(' + aA + ',"#,##0.00")&IF(' + aN + '<>""," ("&' + aN + '&")",""),""))),IF(x="","","หมายเหตุปรับยอด: "&x))');
 
   sh.getRange('A5:A40').setNumberFormat('dd/mm/yy').setHorizontalAlignment('center');
-  sh.getRange('B5:Q41').setNumberFormat(NUM_FMT);
+  sh.getRange('B5:S41').setNumberFormat(NUM_FMT);
   sh.getRange('H5:H41').setNumberFormat(INT_FMT);
   weeks.forEach(([d1, d2, r1, rs]) => {
     ['D', 'E', 'F', 'H', 'M'].forEach(L => sh.getRange(L + r1 + ':' + L + (rs - 1)).setBackground('#FFF2CC'));
     sh.getRange('G' + r1 + ':G' + (rs - 1)).setBackground('#EDF2F8').setFontWeight('bold');
     sh.getRange('O' + r1 + ':P' + (rs - 1)).setBackground('#F0F7EC').setFontWeight('bold');
+    sh.getRange('Q' + r1 + ':R' + (rs - 1)).setBackground('#F5EEFA').setFontWeight('bold');
   });
-  sh.getRange('A3:Q41').setBorder(true, true, true, true, true, true, '#BFBFBF', SpreadsheetApp.BorderStyle.SOLID);
-  const widths = [80, 95, 90, 90, 75, 100, 85, 75, 95, 90, 80, 95, 75, 100, 90, 85, 110];
+  sh.getRange('A3:S41').setBorder(true, true, true, true, true, true, '#BFBFBF', SpreadsheetApp.BorderStyle.SOLID);
+  const widths = [80, 95, 105, 90, 75, 105, 85, 75, 95, 90, 80, 100, 75, 100, 90, 85, 105, 95, 120];
   widths.forEach((w, i) => sh.setColumnWidth(i + 1, w));
-  sh.hideColumns(18);
+  sh.hideColumns(20);
   sh.setFrozenRows(4);
   sh.setFrozenColumns(1);
 }
@@ -1362,13 +1413,14 @@ const VIEW_SHEETS = [SH.RTV, SH.WSV, SH.AR, SH.CASH, SH.TRANSFER];
 /** สร้าง (ใหม่) ชีตรายการที่เป็นสูตรทั้งหมด แล้วเรียงลำดับแท็บ — ข้อมูลดิบไม่ถูกแตะ */
 function buildViews_(ss, y, m) {
   VIEW_SHEETS.forEach(n => { const sh = ss.getSheetByName(n); if (sh) ss.deleteSheet(sh); });
+  ensureAdj_(ss);
   buildRetailView_(ss, y, m);
   buildWholesaleView_(ss, y, m);
   buildArView_(ss, y, m);
   buildPaySheet_(ss, SH.CASH, y, m);
   buildPaySheet_(ss, SH.TRANSFER, y, m);
   updateBranchLists_(ss);
-  [SH.SUMMARY].concat(VIEW_SHEETS, [SH.MANUAL]).forEach((n, i) => { ss.setActiveSheet(ss.getSheetByName(n)); ss.moveActiveSheet(i + 1); });
+  [SH.SUMMARY].concat(VIEW_SHEETS, [SH.MANUAL, SH.ADJ]).forEach((n, i) => { ss.setActiveSheet(ss.getSheetByName(n)); ss.moveActiveSheet(i + 1); });
   ss.setActiveSheet(ss.getSheetByName(SH.SUMMARY));
 }
 
@@ -1785,8 +1837,15 @@ function dayTotals_(ss, branch, iso) {
   const mv = (c) => man && man[c] !== '' ? num_(man[c]) : null;
   d.kshop = mv('โอน K SHOP (จริง)'); d.expR = mv('คชจ.ปลีก'); d.drawer = mv('เงินสดเก๊ะปลีก (รวม พนง.)');
   d.coupon = mv('คูปอง (ใบ)'); d.expW = mv('คชจ.ขายส่ง');
+  // ปรับยอด (ชีต "ปรับยอด" — ไฟล์เก่าที่ยังไม่มีชีตนี้ถือว่าไม่มีรายการ)
+  const adjSh = ss.getSheetByName(SH.ADJ);
+  const dayNo = +iso.slice(8, 10);
+  const adjRows = adjSh ? readTable_(ss, SH.ADJ, ADJ_H).filter(o => o['สาขา'] === branch && +o['วันที่ (1-31)'] === dayNo && num_(o['จำนวนเงินที่หัก']) > 0) : [];
+  const adjOf = (t) => r2(adjRows.filter(o => o['ประเภทการปรับ'] === t).reduce((a, o) => a + num_(o['จำนวนเงินที่หัก']), 0));
+  d.adj = { pp: adjOf(ADJ_PP), bbl: adjOf(ADJ_BBL), credit: adjOf(ADJ_AR), rows: adjRows };
+  d.ppNet = r2(d.pp - d.adj.pp); d.bblNet = r2(d.bbl - d.adj.bbl); d.creditNet = r2(d.credit - d.adj.credit);
   d.diffR = d.retailCount && man ? r2(num_(d.kshop) + num_(d.expR) + num_(d.drawer) - d.retail) : null;
-  d.diffW = d.wsCount ? r2(d.bbl + d.gsb + d.cashWs + num_(d.expW) + d.credit - d.ws) : null;
+  d.diffW = d.wsCount ? r2(d.bblNet + d.gsb + d.cashWs + num_(d.expW) + d.creditNet - d.ws) : null;
   return d;
 }
 
@@ -1811,15 +1870,16 @@ function dayMessage_(ss, branch, iso) {
   const pw = P[KIND_LABEL.wholesale_delivery_report] || {};
   const L = ['📅 ' + thaiDate_(iso) + ' · ' + branch];
   L.push('🛒 ขายปลีก ' + baht_(d.retail) + chk(d.retail, pr['หลังลด']));
-  L.push('   ├ โอน PP ' + baht_(d.pp) + chk(d.pp, pc['รวมทั้งหมด']));
+  L.push('   ├ โอน PP ' + baht_(d.pp) + chk(d.pp, pc['รวมทั้งหมด']) + (d.adj.pp ? ' → สุทธิ ' + baht_(d.ppNet) : ''));
   if (d.manual) {
     L.push('   ├ K SHOP จริง ' + baht_(d.kshop) + ' · เก๊ะ ' + baht_(d.drawer) + ' · คชจ ' + baht_(d.expR) + (d.coupon ? ' · คูปอง ' + d.coupon + ' ใบ' : ''));
     L.push('   └ ขาด/เกิน ปลีก ' + diffText_(d.diffR));
   } else L.push('   └ ขาด/เกิน ปลีก: รอยอดนับมือ');
   L.push('🚚 ขายส่ง ' + baht_(d.ws) + chk(d.ws, pw['จำนวนเงิน']));
-  L.push('   ├ BBL ' + baht_(d.bbl) + ' · ออมสิน ' + baht_(d.gsb) + ' · สด ' + baht_(d.cashWs));
-  L.push('   ├ เครดิต ' + baht_(d.credit) + chk(d.credit, pw['ค้างรับ']) + (d.expW ? ' · คชจ ' + baht_(d.expW) : ''));
+  L.push('   ├ BBL ' + baht_(d.bblNet) + (d.adj.bbl ? ' (หัก ' + baht_(d.adj.bbl) + ')' : '') + ' · ออมสิน ' + baht_(d.gsb) + ' · สด ' + baht_(d.cashWs));
+  L.push('   ├ เครดิต ' + baht_(d.credit) + chk(d.credit, pw['ค้างรับ']) + (d.adj.credit ? ' → สุทธิ ' + baht_(d.creditNet) : '') + (d.expW ? ' · คชจ ' + baht_(d.expW) : ''));
   L.push('   └ ขาด/เกิน ส่ง ' + diffText_(d.diffW));
+  if (d.adj.rows.length) L.push('✎ ปรับยอด: ' + d.adj.rows.map(o => o['ประเภทการปรับ'] + ' ' + baht_(num_(o['จำนวนเงินที่หัก'])) + (o['หมายเหตุ / อ้างอิง'] ? ' (' + o['หมายเหตุ / อ้างอิง'] + ')' : '')).join(' · '));
   if (d.unknownPaid) L.push('⚠️ ใบส่งของจ่ายแล้วแต่ไม่รู้ว่าสด/โอน ' + baht_(d.unknownPaid) + ' (ลายมือไม่ชัด)');
   if (d.otherTr) L.push('⚠️ ใบส่งของโอนเข้าบัญชีอื่น (K SHOP/ไม่ระบุ) ' + baht_(d.otherTr) + ' ไม่อยู่ในช่อง BBL/ออมสิน');
   const missing = [];
@@ -2163,7 +2223,9 @@ function refreshMonthFormulas() {
     const ss = SpreadsheetApp.openById(prop_(k));
     const keep = ss.getSheetByName(SH.SUMMARY).getRange('B2').getValue();
     const sum = ss.getSheetByName(SH.SUMMARY);
-    sum.getRange('A1:R42').clearContent();
+    sum.getRange('A1:T45').breakApart();
+    sum.getRange('A1:T45').clear();
+    sum.showColumns(1, 20);
     buildSummary_(ss, y, m);
     buildViews_(ss, y, m);
     if (keep) sum.getRange('B2').setValue(keep);

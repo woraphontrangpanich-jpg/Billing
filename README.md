@@ -90,5 +90,5 @@ node tests/run-all.js
 
 - **ห้าม commit** API key, LINE token, รหัสจริงของร้าน หรือรูปรายงานจริง (รูปรายงานมีชื่อลูกค้า)
   - key กับ token เก็บใน Script properties ของ Apps Script เท่านั้น
-- `Settings.gs` ใน repo ใช้รหัสตัวอย่าง (`222222`, `ADMIN-CHANGE-ME`) ต้องเปลี่ยนเป็นรหัสของร้านก่อนใช้งานจริง
+- `Settings.gs` ใน repo ใช้รหัสตัวอย่าง (`CHANGE-ME-1`…`CHANGE-ME-10`, `ADMIN-CHANGE-ME`) ต้องเปลี่ยนเป็นรหัสของร้านก่อนใช้งานจริง ไม่งั้น `setup` ไม่ผ่าน
 - ฟังก์ชันอันตราย เช่น `setup` และ `resetAllData` รันได้เฉพาะเจ้าของโปรเจกต์จากหน้าแก้ไขโค้ด คนที่เปิดหน้าเว็บเรียกไม่ได้

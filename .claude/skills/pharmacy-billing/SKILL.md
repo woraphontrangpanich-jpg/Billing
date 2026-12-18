@@ -80,7 +80,7 @@ Do these in order. Don't skip the verification gates (✅).
 4. **Shop settings (owner, in the editor's `Settings` file):**
    - `BRANCHES: {'สาขา 1': '<code>', …}` and `ADMIN_CODES: ['<code>']`.
    - Optional: `UPLOAD_PIN: '<pin>'`.
-   - Must not stay `222222` / `ADMIN-CHANGE-ME`.
+   - Must not keep any `CHANGE-ME…` code (`setup` / `checkSettings` refuse). `Settings.gs` lists branches 1–10: change the codes of the branches that exist and delete the lines of those that do not.
    - Save and wait for the saved state.
 5. **Script properties (owner):** `GEMINI_API_KEY` (required). Optional: `LINE_TOKEN`, `RETENTION_DAYS`, `REMIND_HOUR`,
    `MORNING_HOUR`, `SHOP_NAMES`. Never set `SHEET_ID`, `FOLDER_ID`, `GEMINI_MODEL`, or `MS_*` by hand on a fresh install.

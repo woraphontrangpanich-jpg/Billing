@@ -1,9 +1,9 @@
 const fs=require('fs'),vm=require('vm');
-const props={REG_CODE:'222222',ADMIN_CODE:'ADMIN-CHANGE-ME'};
+const props={REG_CODE:'222222',ADMIN_CODE:'ADMIN-TEST'};
 const ctx={console,PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]})},
  Utilities:{formatDate:(d,tz,f)=>{const x=new Date(d.getTime()+7*3600e3).toISOString();return f==='M'?String(+x.slice(5,7)):f==='yyyy'?x.slice(0,4):x.slice(0,10);}}};
 vm.createContext(ctx);
-vm.runInContext(require('./load')()+';this.T={isoDate_,fixDocDates_,resolveCode_,checkSettings_,codeListText_,docPrompt_,branches_,SETTINGS};',ctx);
+vm.runInContext(require('./load')({example:true})+';this.T={isoDate_,fixDocDates_,resolveCode_,checkSettings_,codeListText_,docPrompt_,branches_,SETTINGS};',ctx);
 const T=ctx.T,ok=(c,m)=>console.log((c?'PASS ':'FAIL ')+m);
 const now=new Date('2026-12-18T10:00:00+07:00');
 ok(T.isoDate_('09/12/2569')==='2026-12-09','BE 4-digit');
@@ -20,10 +20,14 @@ const ny=new Date('2027-01-01T08:00:00+07:00');
 d={report_date:'2026-12-31',retail_rows:[{sale_date:'2026-12-31'}]};r=T.fixDocDates_(d,ny);ok(r.iso==='2026-12-31'&&!r.warn,'year-end report sent on new year stays in Dec 2026');
 d={report_date:'2027-12-31'};r=T.fixDocDates_(d,ny);ok(r.iso==='2026-12-31','AI reads next year at new year -> fixed to last year');
 d={report_date:'2026-06-01'};r=T.fixDocDates_(d,now);ok(r.iso==='2026-06-01'&&/ห่าง/.test(r.warn),'old report kept with warning');
+const ORIG={b:JSON.stringify(T.SETTINGS.BRANCHES),a:JSON.stringify(T.SETTINGS.ADMIN_CODES)};
+ok(T.checkSettings_().filter(e=>/CHANGE-ME/.test(e)).length>=11,'example Settings with CHANGE-ME placeholders is rejected (10 branches + admin)');
+ok(Object.keys(T.SETTINGS.BRANCHES).length===10&&T.SETTINGS.BRANCHES['สาขา 10'],'example Settings has branches 1-10');
+T.SETTINGS.BRANCHES={'สาขา 2':'222222'};T.SETTINGS.ADMIN_CODES=['ADMIN-TEST'];
 ok(JSON.stringify(T.resolveCode_(['222222']))==='{"role":"พนักงาน","branch":"สาขา 2"}','new format staff');
 ok(JSON.stringify(T.resolveCode_(['2','222222']))==='{"role":"พนักงาน","branch":"สาขา 2"}','old format staff');
-ok(T.resolveCode_(['admin-change-me']).role==='แอดมิน','admin case-insensitive');
-ok(T.resolveCode_(['แอดมิน','ADMIN-CHANGE-ME']).role==='แอดมิน','old admin format');
+ok(T.resolveCode_(['admin-test']).role==='แอดมิน','admin case-insensitive');
+ok(T.resolveCode_(['แอดมิน','ADMIN-TEST']).role==='แอดมิน','old admin format');
 ok(T.resolveCode_(['123'])===null,'wrong code rejected');
 ok(T.checkSettings_().length===0,'settings valid: '+T.checkSettings_());
 T.SETTINGS.BRANCHES['สาขา 3']='222222';ok(T.checkSettings_().some(e=>/ซ้ำ/.test(e)),'duplicate code detected');delete T.SETTINGS.BRANCHES['สาขา 3'];
